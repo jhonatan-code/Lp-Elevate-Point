@@ -3,8 +3,8 @@
 // mobile-only form before the final CTA) post to /api/lead, which adds CTM auth and forwards to FormReactor.
 //
 // ⚠️ FIELD NAMES ARE NOT COSMETIC. They match the allowlist in api/lead.js and the CTM reactor for this LP
-// (FRT472ABB2C5…80B2, account 552861, given 2026-10-29): name, phone (the only required one), email,
-// membership_policy_id, insurance_carrier and sms_consent. CTM silently drops names it does not recognize and still
+// (FRT472ABB2C5…80B2, account 552861, given 2026-10-29): name, phone, email, date_of_birth (required with name and
+// phone since Nov 30, 2026; client), membership_policy_id, insurance_carrier and sms_consent. CTM silently drops names it does not recognize and still
 // answers success. The live LP's "Covered by Insurance?" / "Paying With:" choices are not reactor fields, so they are
 // not asked here.
 //
@@ -54,9 +54,13 @@ const id = (n: string) => `${formId}-${n}`;
         <label for={id('phone')}>Phone <span class="req" aria-hidden="true">*</span></label>
         <input id={id('phone')} name="phone_number" type="tel" required autocomplete="tel" inputmode="tel" maxlength="24" />
       </div>
-      <div class="lf-field lf-wide">
+      <div class="lf-field">
         <label for={id('email')}>Email Address</label>
         <input id={id('email')} name="email" type="email" autocomplete="email" maxlength="140" />
+      </div>
+      <div class="lf-field">
+        <label for={id('dob')}>Date of Birth <span class="req" aria-hidden="true">*</span></label>
+        <input id={id('dob')} name="custom_fields[date_of_birth]" type="date" required min="1900-01-01" autocomplete="bday" data-dob />
       </div>
       <div class="lf-field">
         <label for={id('carrier')}>Insurance Carrier</label>
@@ -114,6 +118,7 @@ const id = (n: string) => `${formId}-${n}`;
   .lf-sms input { width: 20px; height: 20px; flex: none; margin: 2px 0 0; accent-color: var(--forest); }
   .lf-sms label { font-size: 12px; line-height: 1.45; color: var(--muted); }
   .lf-sms strong { color: var(--forest); }
+  .lf-field input[type='date'] { -webkit-appearance: none; appearance: none; }
   .lf-field input::placeholder { color: #6b7280; }
   .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
   .lf button { margin-top: 20px; }
@@ -136,6 +141,8 @@ const id = (n: string) => `${formId}-${n}`;
   // Render time from the client. A build time value would be identical for
   // every visitor and silently disable the minimum fill time spam check.
   document.querySelectorAll<HTMLInputElement>('[data-rendered-at]').forEach((el) => (el.value = String(Date.now())));
+  const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  document.querySelectorAll<HTMLInputElement>('[data-dob]').forEach((el) => (el.max = TODAY));
 
   // Google click ids and ValueTrack/UTM values, kept in sessionStorage for the
   // visit because the visitor may land with ?gclid= and submit after the URL
@@ -203,6 +210,14 @@ const id = (n: string) => `${formId}-${n}`;
       if (!phoneOk(phone.value)) {
         phone.focus();
         if (errBox) { errBox.textContent = 'Please enter a 10 digit phone number so admissions can call you back.'; errBox.hidden = false; }
+        return;
+      }
+      const dob = form.elements.namedItem('custom_fields[date_of_birth]') as HTMLInputElement;
+      const dobOk = /^\d{4}-\d{2}-\d{2}$/.test(dob.value) && dob.value >= '1900-01-01' && dob.value <= TODAY;
+      dob.setAttribute('aria-invalid', String(!dobOk));
+      if (!dobOk) {
+        dob.focus();
+        if (errBox) { errBox.textContent = 'Please add a date of birth.'; errBox.hidden = false; }
         return;
       }
 

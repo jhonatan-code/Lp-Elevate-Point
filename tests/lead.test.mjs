@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import handler, { toE164, buildPayload, spamReason, ctmAuth, stubAllowed, envPrefix } from '../api/lead.js';
+import handler, { toE164, buildPayload, spamReason, ctmAuth, stubAllowed, envPrefix, usDate } from '../api/lead.js';
 
 function run(body, { accept = '', env = {} } = {}) {
   const saved = { ...process.env };
@@ -22,7 +22,7 @@ function run(body, { accept = '', env = {} } = {}) {
   return p.then(() => { console.error = origErr; console.warn = origWarn; console.log = origLog; process.env = saved; return res; });
 }
 
-const good = new URLSearchParams({ caller_name: 'Pat Doe', phone_number: '(415) 555-0134', rendered_at: String(Date.now() - 10000), 'paid_attribution[gclid]': 'abc', 'custom_fields[insurance_carrier]': 'Aetna', evil: 'x', tag_list: 'nope' }).toString();
+const good = new URLSearchParams({ caller_name: 'Pat Doe', phone_number: '(415) 555-0134', rendered_at: String(Date.now() - 10000), 'paid_attribution[gclid]': 'abc', 'custom_fields[insurance_carrier]': 'Aetna', 'custom_fields[date_of_birth]': '1990-04-12', evil: 'x', tag_list: 'nope' }).toString();
 
 test('toE164', () => {
   assert.equal(toE164('(415) 555-0134'), '+14155550134');
@@ -75,7 +75,7 @@ test('stub mode is refused in production', async () => {
 });
 
 test('bad phone fails with phone issue', async () => {
-  const body = new URLSearchParams({ caller_name: 'Pat', phone_number: '12', rendered_at: String(Date.now() - 10000) }).toString();
+  const body = new URLSearchParams({ caller_name: 'Pat', phone_number: '12', rendered_at: String(Date.now() - 10000), 'custom_fields[date_of_birth]': '1990-04-12' }).toString();
   const res = await run(body, { accept: 'application/json', env: { CTM_ALLOW_STUB: '1' } });
   assert.equal(JSON.parse(res.body).redirect, '/thank-you/?issue=phone');
 });
@@ -91,9 +91,19 @@ test('admissions forms use the RECOVERY_ reactor, the rest the Ads one', () => {
 });
 
 test('admissions leads land on the thank-you page with p=admissions', async () => {
-  const body = new URLSearchParams({ caller_name: 'Pat', phone_number: '415 555 0100', rendered_at: String(Date.now() - 10000), 'paid_attribution[form_id]': 'admissions-hero' }).toString();
+  const body = new URLSearchParams({ caller_name: 'Pat', phone_number: '415 555 0100', rendered_at: String(Date.now() - 10000), 'paid_attribution[form_id]': 'admissions-hero', 'custom_fields[date_of_birth]': '1990-04-12' }).toString();
   const res = await run(body, { accept: 'application/json', env: { CTM_ALLOW_STUB: '1' } });
   assert.equal(JSON.parse(res.body).redirect, '/thank-you/?sent=1&p=admissions');
   const plain = await run(body, { accept: 'application/json' });
   assert.equal(JSON.parse(plain.body).redirect, '/thank-you/?issue=config&p=admissions');
+});
+
+test('date of birth is required and sent as MM/DD/YYYY', async () => {
+  assert.equal(usDate('1990-04-12'), '04/12/1990');
+  assert.equal(usDate('1850-01-01'), '');
+  assert.equal(usDate('2999-01-01'), '');
+  assert.equal(buildPayload(new URLSearchParams(good)).get('custom_fields[date_of_birth]'), '04/12/1990');
+  const f = new URLSearchParams(good); f.delete('custom_fields[date_of_birth]');
+  const res = await run(f.toString(), { accept: 'application/json', env: { CTM_ALLOW_STUB: '1' } });
+  assert.equal(JSON.parse(res.body).redirect, '/thank-you/?issue=dob');
 });
