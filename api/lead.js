@@ -48,6 +48,8 @@ export const ALLOWED = [
   'custom_fields[insurance_carrier]',
   'custom_fields[membership_policy_id]',
   'custom_fields[sms_consent]',
+  // Date of birth, required (client, Nov 30, 2026); the reactor needs a date_of_birth custom field or CTM drops it
+  'custom_fields[date_of_birth]',
   'visitor_sid',
   'paid_attribution[gclid]',
   'paid_attribution[gbraid]',
@@ -136,6 +138,14 @@ export function rateLimited(ip, now = Date.now()) {
   return fresh.length > RATE_MAX;
 }
 
+/** YYYY-MM-DD from the date input → MM/DD/YYYY for admissions, or '' when it is not a real past date. */
+export function usDate(v, now = Date.now()) {
+  v = String(v || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < '1900-01-01' || Number.isNaN(Date.parse(v))) return '';
+  if (v > new Date(now + 864e5).toISOString().slice(0, 10)) return '';
+  return `${v.slice(5, 7)}/${v.slice(8, 10)}/${v.slice(0, 4)}`;
+}
+
 /** Body CTM receives, or null without a usable phone number. */
 export function buildPayload(fields) {
   const phone = toE164(fields.get('phone_number'));
@@ -148,6 +158,8 @@ export function buildPayload(fields) {
     if (name === 'visitor_sid' && !SID_RE.test(value)) continue;
     out.set(name, value.slice(0, MAX_FIELD_LEN));
   }
+  const dob = usDate(fields.get('custom_fields[date_of_birth]'));
+  if (dob) out.set('custom_fields[date_of_birth]', dob); else out.delete('custom_fields[date_of_birth]');
   return out;
 }
 
@@ -227,6 +239,11 @@ export default async function handler(req, res) {
   if (!(fields.get('caller_name') || '').trim()) {
     console.error('[lead] missing name');
     return fail('name');
+  }
+
+  if (!usDate(fields.get('custom_fields[date_of_birth]'))) {
+    console.error('[lead] missing date of birth');
+    return fail('dob');
   }
 
   const payload = buildPayload(fields);
